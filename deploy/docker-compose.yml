@@ -1,0 +1,91 @@
+# Debre Hail membership/attendance pilot — ChurchCRM, self-hosted.
+#
+# Caddy terminates HTTPS using SITE_DOMAIN (a free sslip.io hostname built from
+# the VM's own public IP — no domain or DNS access needed) and proxies to the
+# ChurchCRM web container, which is not reachable directly from the internet.
+#
+# Setup: copy .env.example to .env, fill it in, then `docker compose up -d`.
+# Full walkthrough: ../DEPLOYMENT.md
+
+name: debrehail-membership
+
+services:
+  db:
+    image: mariadb:11.4.5
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: ${CHURCHCRM_DB_NAME:?set CHURCHCRM_DB_NAME in .env}
+      MARIADB_USER: ${CHURCHCRM_DB_USER:?set CHURCHCRM_DB_USER in .env}
+      MARIADB_PASSWORD: ${CHURCHCRM_DB_PASSWORD:?set CHURCHCRM_DB_PASSWORD in .env}
+      MARIADB_ROOT_PASSWORD: ${CHURCHCRM_DB_ROOT_PASSWORD:?set CHURCHCRM_DB_ROOT_PASSWORD in .env}
+    volumes:
+      - db-data:/var/lib/mysql
+    # No `ports:` — only reachable from other containers on this network.
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 10
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+      - DAC_OVERRIDE
+    security_opt:
+      - no-new-privileges:true
+
+  web:
+    image: churchcrm/crm:latest-php8-apache
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      CHURCHCRM_INSTALL_SOURCE: docker
+      CHURCHCRM_ADMIN_PASSWORD: ${CHURCHCRM_ADMIN_PASSWORD:?set CHURCHCRM_ADMIN_PASSWORD in .env}
+      # Skips the setup wizard — the standard "hosting platform" config path.
+      CHURCHCRM_DB_HOST: db
+      CHURCHCRM_DB_PORT: 3306
+      CHURCHCRM_DB_NAME: ${CHURCHCRM_DB_NAME}
+      CHURCHCRM_DB_USER: ${CHURCHCRM_DB_USER}
+      CHURCHCRM_DB_PASSWORD: ${CHURCHCRM_DB_PASSWORD}
+      # Trailing slash required — ChurchCRM treats "http://x" (no slash) as invalid.
+      CHURCHCRM_URL: https://${SITE_DOMAIN:?set SITE_DOMAIN in .env}/
+    volumes:
+      - person-photos:/var/www/html/Images/Person
+      - family-photos:/var/www/html/Images/Family
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:?set SITE_DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+
+volumes:
+  db-data:
+  person-photos:
+  family-photos:
+  caddy-data:
