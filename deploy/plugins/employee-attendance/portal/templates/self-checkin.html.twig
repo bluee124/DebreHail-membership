@@ -1,0 +1,51 @@
+{% extends "layout.html.twig" %}
+
+{% block content %}
+<section class="portal-card" id="employee-attendance-self-checkin">
+    <h1 class="portal-page-title">{{ pageTitle }}</h1>
+
+    <p>{{ labels.intro }}</p>
+
+    {% if events is empty %}
+    <p>{{ labels.empty }}</p>
+    {% endif %}
+
+    {% for event in events %}
+    {% set record = event.record %}
+    <div class="portal-card" style="margin-top: 1rem;">
+        <h2 style="font-size: 1.1rem;">
+            {{ event.title }}
+            <small>— {{ event.start }}</small>
+        </h2>
+
+        {% if record %}
+        <p>
+            {% if record.state == 'approved' %}
+            <span class="badge" style="background:#2e7d32;color:#fff;">{{ labels.approved }}</span>
+            {% else %}
+            <span class="badge" style="background:#ef6c00;color:#fff;">{{ labels.pending }}</span>
+            {% endif %}
+        </p>
+        {% endif %}
+
+        <form method="post" action="{{ url('/portal/plugins/employee-attendance/self-checkin/' ~ event.id) }}">
+            {{ csrf_field() }}
+            <label>
+                {{ labels.status }}
+                <select name="status" required>
+                    <option value="">{{ labels.notSet }}</option>
+                    {% for value, label in statusLabels %}
+                    <option value="{{ value }}" {{ record and record.status == value ? 'selected' : '' }}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label>
+                {{ labels.reason }}
+                <input type="text" name="reason" value="{{ record ? record.reason : '' }}">
+            </label>
+            <button type="submit">{{ labels.save }}</button>
+        </form>
+    </div>
+    {% endfor %}
+</section>
+{% endblock %}

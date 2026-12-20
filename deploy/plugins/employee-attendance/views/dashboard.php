@@ -51,6 +51,10 @@ $qs = http_build_query(['from' => $from->format('Y-m-d'), 'to' => $to->format('Y
 </div>
 <?php else: ?>
 
+<div class="alert alert-info">
+    <?= dgettext('employee-attendance', 'Rows marked "Self-reported — pending" were submitted by the employee in the Member Portal. Saving the form as-is approves everything currently shown; change a status or reason first if it needs correcting.') ?>
+</div>
+
 <div class="card mb-3">
     <div class="card-body">
         <form method="get" class="row g-2 align-items-end">
@@ -92,6 +96,7 @@ $qs = http_build_query(['from' => $from->format('Y-m-d'), 'to' => $to->format('Y
                             <th><?= gettext('Name') ?></th>
                             <th style="width: 220px"><?= gettext('Status') ?></th>
                             <th><?= dgettext('employee-attendance', 'Reason (optional)') ?></th>
+                            <th style="width: 160px"><?= dgettext('employee-attendance', 'Source') ?></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -113,6 +118,17 @@ $qs = http_build_query(['from' => $from->format('Y-m-d'), 'to' => $to->format('Y
                                 <input type="text" name="reason[<?= $employee['id'] ?>]" class="form-control form-control-sm"
                                        value="<?= InputUtils::escapeAttribute($existing['reason'] ?? '') ?>"
                                        placeholder="<?= InputUtils::escapeAttribute(dgettext('employee-attendance', 'e.g. flu, pre-approved leave')) ?>">
+                            </td>
+                            <td>
+                                <?php if ($existing !== null && $existing['source'] === 'self'): ?>
+                                    <?php if ($existing['state'] === 'pending'): ?>
+                                    <span class="badge bg-warning text-dark"><?= dgettext('employee-attendance', 'Self-reported — pending') ?></span>
+                                    <?php else: ?>
+                                    <span class="badge bg-success"><?= dgettext('employee-attendance', 'Self-reported — approved') ?></span>
+                                    <?php endif; ?>
+                                <?php elseif ($existing !== null): ?>
+                                    <span class="badge bg-secondary"><?= dgettext('employee-attendance', 'Admin entry') ?></span>
+                                <?php endif; ?>
                             </td>
                         </tr>
                         <?php endforeach; ?>

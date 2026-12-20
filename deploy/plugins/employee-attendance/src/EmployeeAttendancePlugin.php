@@ -2,12 +2,16 @@
 
 namespace ChurchCRM\Plugins\EmployeeAttendance;
 
+use ChurchCRM\Authorization\Scope;
 use ChurchCRM\model\ChurchCRM\EventQuery;
 use ChurchCRM\model\ChurchCRM\EventTypeQuery;
 use ChurchCRM\model\ChurchCRM\GroupQuery;
+use ChurchCRM\model\ChurchCRM\Person;
 use ChurchCRM\model\ChurchCRM\Person2group2roleP2g2rQuery;
 use ChurchCRM\model\ChurchCRM\PersonQuery;
 use ChurchCRM\Plugin\AbstractPlugin;
+use ChurchCRM\Portal\Permissions\CallbackPortalRule;
+use ChurchCRM\Portal\Permissions\PortalRuleGrant;
 use Propel\Runtime\ActiveQuery\Criteria;
 use Propel\Runtime\Propel;
 
@@ -36,6 +40,9 @@ class EmployeeAttendancePlugin extends AbstractPlugin
 
     public const STATE_PENDING = 'pending';
     public const STATE_APPROVED = 'approved';
+
+    /** Portal capability: self-check-in / self-reported absence, scoped to the configured employee group. */
+    public const SELFCHECKIN = 'plugin.employee-attendance.selfcheckin';
 
     private static ?EmployeeAttendancePlugin $instance = null;
 
@@ -139,6 +146,47 @@ class EmployeeAttendancePlugin extends AbstractPlugin
                 'url' => 'plugins/employee-attendance/dashboard',
                 'icon' => 'fa-solid fa-user-clock',
                 'permission' => 'bAdmin',
+            ],
+        ];
+    }
+
+    /**
+     * Grants {@see self::SELFCHECKIN} on the configured employee group's scope
+     * to every living person who is a member of that group — evaluated live,
+     * so adding or removing someone from the group takes effect immediately.
+     */
+    public function getPortalRules(): array
+    {
+        return [
+            new CallbackPortalRule('plugin.employee-attendance.group-members', function (Person $person): array {
+                $groupId = $this->getEmployeeGroupId();
+                if ($groupId === null) {
+                    return [];
+                }
+
+                $isMember = Person2group2roleP2g2rQuery::create()
+                    ->filterByGroupId($groupId)
+                    ->filterByPersonId((int) $person->getId())
+                    ->count() > 0;
+
+                if (!$isMember) {
+                    return [];
+                }
+
+                return [new PortalRuleGrant(self::SELFCHECKIN, Scope::group($groupId), dgettext('employee-attendance', 'Member of the employee attendance group'))];
+            }),
+        ];
+    }
+
+    public function getPortalNavItems(): array
+    {
+        return [
+            [
+                'id' => 'employee-attendance-self-checkin',
+                'label' => dgettext('employee-attendance', 'My Attendance'),
+                'url' => '/portal/plugins/employee-attendance/self-checkin',
+                'icon' => 'fa-solid fa-user-check',
+                'capability' => self::SELFCHECKIN,
             ],
         ];
     }
@@ -255,14 +303,16 @@ class EmployeeAttendancePlugin extends AbstractPlugin
     }
 
     /**
-     * Existing rows for one event, keyed by person id, for pre-filling the form.
+     * Existing rows for one event, keyed by person id, for pre-filling the form
+     * and for showing the admin which rows are a member's self-report still
+     * waiting on approval.
      *
-     * @return array<int, array{status: string, reason: string, state: string}>
+     * @return array<int, array{status: string, reason: string, state: string, source: string}>
      */
     public function getRecordsForEvent(int $eventId): array
     {
         $rows = Propel::getConnection()->prepare(
-            'SELECT person_id, status, reason, state FROM `' . self::TABLE . '` WHERE event_id = :eventId'
+            'SELECT person_id, status, reason, state, source FROM `' . self::TABLE . '` WHERE event_id = :eventId'
         );
         $rows->bindValue(':eventId', $eventId, \PDO::PARAM_INT);
         $rows->execute();
@@ -273,10 +323,96 @@ class EmployeeAttendancePlugin extends AbstractPlugin
                 'status' => (string) $row['status'],
                 'reason' => (string) ($row['reason'] ?? ''),
                 'state' => (string) $row['state'],
+                'source' => (string) $row['source'],
             ];
         }
 
         return $result;
+    }
+
+    /**
+     * One person's existing row for one event, for pre-filling their own
+     * self-check-in form. Null when they have not reported anything yet.
+     *
+     * @return array{status: string, reason: string, state: string, source: string}|null
+     */
+    public function getRecordForPersonAndEvent(int $eventId, int $personId): ?array
+    {
+        $stmt = Propel::getConnection()->prepare(
+            'SELECT status, reason, state, source FROM `' . self::TABLE . '` WHERE event_id = :eventId AND person_id = :personId'
+        );
+        $stmt->bindValue(':eventId', $eventId, \PDO::PARAM_INT);
+        $stmt->bindValue(':personId', $personId, \PDO::PARAM_INT);
+        $stmt->execute();
+
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if ($row === false) {
+            return null;
+        }
+
+        return [
+            'status' => (string) $row['status'],
+            'reason' => (string) ($row['reason'] ?? ''),
+            'state' => (string) $row['state'],
+            'source' => (string) $row['source'],
+        ];
+    }
+
+    /**
+     * True when $eventId is one of the currently tracked event types (and not
+     * inactive) — guards the self-check-in POST route against an arbitrary
+     * event id, since that route has no admin behind it to catch a mistake.
+     */
+    public function isTrackedEvent(int $eventId): bool
+    {
+        $typeIds = $this->getTrackedEventTypeIds();
+        if ($typeIds === []) {
+            return false;
+        }
+
+        return EventQuery::create()
+            ->filterById($eventId)
+            ->filterByType($typeIds, Criteria::IN)
+            ->filterByInActive(1, Criteria::NOT_EQUAL)
+            ->count() > 0;
+    }
+
+    /**
+     * A member's own self-check-in or self-reported absence. Always lands as
+     * `pending`, source `self`, with any previous approval cleared — even a
+     * correction to an already-approved row must be re-reviewed before it
+     * counts again, so a member can never put money on their own say-so.
+     */
+    public function saveSelfEntry(int $eventId, int $personId, string $status, string $reason): void
+    {
+        if (!in_array($status, self::STATUSES, true)) {
+            return;
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $stmt = Propel::getConnection()->prepare(
+            'INSERT INTO `' . self::TABLE . '`
+                (event_id, person_id, status, reason, source, state, recorded_by, recorded_at, approved_by, approved_at)
+             VALUES (:eventId, :personId, :status, :reason, :source, :state, :recordedBy, :recordedAt, NULL, NULL)
+             ON DUPLICATE KEY UPDATE
+                status = VALUES(status),
+                reason = VALUES(reason),
+                source = VALUES(source),
+                state = VALUES(state),
+                recorded_by = VALUES(recorded_by),
+                recorded_at = VALUES(recorded_at),
+                approved_by = NULL,
+                approved_at = NULL'
+        );
+        $stmt->bindValue(':eventId', $eventId, \PDO::PARAM_INT);
+        $stmt->bindValue(':personId', $personId, \PDO::PARAM_INT);
+        $stmt->bindValue(':status', $status);
+        $stmt->bindValue(':reason', $reason);
+        $stmt->bindValue(':source', self::SOURCE_SELF);
+        $stmt->bindValue(':state', self::STATE_PENDING);
+        $stmt->bindValue(':recordedBy', $personId, \PDO::PARAM_INT);
+        $stmt->bindValue(':recordedAt', $now);
+        $stmt->execute();
     }
 
     /**

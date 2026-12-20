@@ -11,7 +11,7 @@
   "dependencies": [],
   "settingsUrl": "plugins/employee-attendance/settings",
   "routesFile": "routes/routes.php",
-  "portalRoutesFile": null,
+  "portalRoutesFile": "portal/routes.php",
   "settings": [],
   "menuItems": [
     {
@@ -23,5 +23,15 @@
     }
   ],
   "hooks": [],
-  "cspCompatible": true
+  "cspCompatible": true,
+  "portal": {
+    "capabilities": [
+      {
+        "key": "plugin.employee-attendance.selfcheckin",
+        "label": "Report own attendance",
+        "description": "Self-check-in or report an absence with a reason for a tracked service. Stays pending until an administrator approves it.",
+        "scopeType": "group"
+      }
+    ]
+  }
 }
