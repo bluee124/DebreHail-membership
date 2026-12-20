@@ -1,0 +1,27 @@
+{
+  "id": "employee-attendance",
+  "name": "Employee Attendance",
+  "description": "Tracks service attendance for staff/clergy (present, sick, away, with a reason) as a basis for payroll. Not limited to Sunday — any configured event type counts.",
+  "version": "1.0.0",
+  "author": "Debre Hail",
+  "authorUrl": null,
+  "type": "community",
+  "minimumCRMVersion": "7.0.0",
+  "mainClass": "ChurchCRM\\Plugins\\EmployeeAttendance\\EmployeeAttendancePlugin",
+  "dependencies": [],
+  "settingsUrl": "plugins/employee-attendance/settings",
+  "routesFile": "routes/routes.php",
+  "portalRoutesFile": null,
+  "settings": [],
+  "menuItems": [
+    {
+      "parent": "admin",
+      "label": "Employee Attendance",
+      "url": "plugins/employee-attendance/dashboard",
+      "icon": "fa-solid fa-user-clock",
+      "permission": "bAdmin"
+    }
+  ],
+  "hooks": [],
+  "cspCompatible": true
+}

@@ -57,6 +57,7 @@ services:
     volumes:
       - person-photos:/var/www/html/Images/Person
       - family-photos:/var/www/html/Images/Family
+      - ./plugins/employee-attendance:/var/www/html/plugins/community/employee-attendance:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/"]
       interval: 15s
