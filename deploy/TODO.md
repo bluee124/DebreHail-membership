@@ -5,6 +5,23 @@ to pick up cold in a new session — no need to re-derive the reasoning.
 Add new to-dos here as they come up; check one off (or delete it) once it's
 actually deployed/confirmed working, not just coded.
 
+## Process notes (not a to-do — how we've agreed to work)
+
+- **Adding people to ChurchCRM**: a handful at a time → add manually via
+  People → Add Person (this is how the first deacons/priests were added).
+  For a **bulk batch** going forward → use the built-in CSV importer
+  (Admin → Set Up Your Data → Import Data → Import People) instead of manual
+  entry or any direct DB/API access. Claude has no production access and
+  won't be given admin credentials for this — the agreed flow is: give
+  Claude the list (names, emails, roles), Claude builds the CSV, the admin
+  reviews and uploads it themselves through the official importer (handles
+  de-duplication, has an undo/batch history).
+  ⚠️ When building that CSV, the **FamilyRole** column must be mapped and
+  filled with a valid role (e.g. "Head of Household") for every row —
+  otherwise imported people land with family role 0 ("no role"), which
+  silently blocks them from ever receiving a portal sign-in email (same
+  root cause as the sign-in bug debugged earlier in this project).
+
 ## ChurchCRM — Member Portal registration
 
 - [ ] **Build a portal theme to simplify self-registration fields.**
